@@ -1,35 +1,36 @@
-#ifndef SERVER_HPP //R
-#define SERVER_HPP //R
+#ifndef SERVER_HPP
+#define SERVER_HPP
 
-#include "config/Config.hpp" //R
-#include "log/Logger.hpp" //R
-#include "pool/ThreadPool.hpp" //R
+#include "config/Config.hpp"
+#include "log/Logger.hpp"
+#include "pool/ThreadPool.hpp"
 
-// socketul de ascultare si bucla de accept() (componenta server din DCS 2.1) //R
-class Server //R
-{ //R
-private: //R
-    const Config &_cfg; //R
-    ThreadPool &_pool; //R
-    Logger &_log; //R
-    int _listen_fd = -1; //R
+// socketul de ascultare si bucla de accept()
+class Server
+{
+private:
+    const Config &_cfg;
+    ThreadPool &_pool;
+    Logger &_log;
+    int _listen_fd = -1;
 
-public: //R
-    Server(const Config &cfg, ThreadPool &pool, Logger &log) : _cfg(cfg), _pool(pool), _log(log) {} //R
-    ~Server() { Close(); } //R
-    Server(const Server &) = delete; //R
-    Server &operator=(const Server &) = delete; //R
+public:
+    Server(const Config &cfg, ThreadPool &pool, Logger &log) : _cfg(cfg), _pool(pool), _log(log) {}
+    ~Server() { Close(); }
+    Server(const Server &) = delete;
+    Server &operator=(const Server &) = delete;
 
-    // CF1.3: socket(), SO_REUSEADDR, bind(), listen(); false + mesaj daca ceva esueaza //R
-    bool Start(); //R
+    // socket(), SO_REUSEADDR, bind(), listen()
+    bool Start();
 
-    // CF2.1: accept() in bucla pana la SIGINT/SIGTERM (CF13.1) //R
-    void Run(); //R
+    // accept() in bucla pana la SIGINT/SIGTERM
+    void Run();
 
-    void Close(); //R
+    void Close();
 
-    // SIGINT/SIGTERM opresc bucla de accept, SIGPIPE e ignorat (DCS 2.2) //R
-    static bool InstallSignalHandlers(); //R
-}; //R
+    // SIGINT/SIGTERM opresc accept loopul
+    // SIGPIPE e ignored
+    static bool InstallSignalHandlers();
+};
 
-#endif //R
+#endif

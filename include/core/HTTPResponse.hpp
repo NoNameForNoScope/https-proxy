@@ -1,15 +1,31 @@
-#ifndef HTTPRESPONSE_HPP //R
-#define HTTPRESPONSE_HPP //R
+#ifndef HTTPRESPONSE_HPP
+#define HTTPRESPONSE_HPP
 
-#include <string> //R
+#include <cstddef>
+#include <string>
+#include <string_view>
 
-// textul standard al codului de stare: 400 => "Bad Request" //R
-const char *ReasonPhrase(int status); //R
+struct ResponseMeta
+{
+    int status_code = 0;
+    bool chunked = false;
+    bool has_content_length = false;
+    size_t content_length = 0;
+};
 
-// raspuns construit de proxy: body text scurt, Content-Length si Connection: close (CF11.3) //R
-std::string BuildTextResponse(int status, const std::string &body); //R
+// message pentru cod eroare
+const char *ReasonPhrase(int status);
 
-// raspunsul de eroare, cu textul erorii in body //R
-std::string BuildErrorResponse(int status, const std::string &detail = ""); //R
+// raspuns construit de proxy: body text scurt + Content-Length + Connection: close
+std::string BuildTextResponse(int status, const std::string &body);
 
-#endif //R
+// raspunsul de eroare, cu textul erorii in body
+std::string BuildErrorResponse(int status, const std::string &detail = "");
+
+// extrage codul de stare si lungimea bodyului din headerele raspunsului serverului
+bool ParseResponseHeaders(std::string_view raw_headers, ResponseMeta &meta);
+
+// raspunsurile la HEAD si codurile 1xx, 204, 304 nu au body
+bool ResponseHasNoBody(std::string_view request_method, int status_code);
+
+#endif

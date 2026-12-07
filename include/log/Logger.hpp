@@ -1,36 +1,36 @@
-#ifndef LOGGER_HPP //R
-#define LOGGER_HPP //R
+#ifndef LOGGER_HPP
+#define LOGGER_HPP
 
-#include <pthread.h> //R
-#include <string> //R
+#include <pthread.h>
+#include <string>
 
-// CF12: un singur fisier de log, folosit de toti workerii //R
-// formatul liniilor se schimba doar aici (CNF6.4) //R
-class Logger //R
-{ //R
-private: //R
-    int _fd = -1; //R
-    pthread_mutex_t _mutex = PTHREAD_MUTEX_INITIALIZER; //R
+// un singur fisier de log pentru toti workerii
+// formatul liniilor se schimba doar aici
+class Logger
+{
+private:
+    int _fd = -1;
+    pthread_mutex_t _mutex = PTHREAD_MUTEX_INITIALIZER;
 
-    void WriteLine(const std::string &line); //R
+    void WriteLine(const std::string &line);
 
-public: //R
-    Logger() = default; //R
-    ~Logger(); //R
-    Logger(const Logger &) = delete; //R
-    Logger &operator=(const Logger &) = delete; //R
+public:
+    Logger() = default;
+    ~Logger();
+    Logger(const Logger &) = delete;
+    Logger &operator=(const Logger &) = delete;
 
-    // deschide in mod append (CF12.3) //R
-    bool Open(const std::string &path); //R
-    void Close(); //R
+    // deschide in mod append (CF12.3)
+    bool Open(const std::string &path);
+    void Close();
 
-    // CF12.1: "2026-10-08 14:32:11 GET example.com /index.html 200 43ms" //R
-    // fara body, Cookie sau Authorization (CNF4.4) //R
-    void LogRequest(const std::string &method, const std::string &host, //R
-                    const std::string &path, int status, long duration_ms); //R
+    // "2026-10-08 14:32:11 GET example.com /index.html 200 43ms"
+    // fara body, cookieuri sau altele
+    void LogRequest(const std::string &method, const std::string &host,
+                    const std::string &path, int status, long duration_ms);
 
-    // CF12.2: "2026-10-08 14:32:15 ERR connect example.com:80 timeout" //R
-    void LogError(const std::string &message); //R
-}; //R
+    // "2026-10-08 14:32:15 ERR connect example.com:80 timeout"
+    void LogError(const std::string &message);
+};
 
-#endif //R
+#endif

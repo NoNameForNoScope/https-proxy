@@ -1,344 +1,427 @@
 #include "core/HTTPRequest.hpp"
-//#include <sstream>
-#include "config/Limits.hpp" //R
+#include "config/Limits.hpp"
 #include <cctype>
 #include <algorithm>
 
-namespace //R
-{ //R
-    // comparatie fara majuscule, numele de header sunt case-insensitive (RFC 9110 5.1) //R
-    bool EqualsIgnoreCase(std::string_view a, std::string_view b) //R
-    { //R
-        if(a.size() != b.size()) //R
-            return false; //R
-        for(size_t i = 0; i < a.size(); i++) //R
-            if(std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) //R
-                return false; //R
-        return true; //R
-    } //R
+namespace
+{
+    // comparatie fara majuscule, numele de header sunt case-insensitive
+    bool EqualsIgnoreCase(std::string_view a, std::string_view b)
+    {
+        if(a.size() != b.size())
+            return false;
+        for(size_t i = 0; i < a.size(); i++)
+            if(std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+                return false;
+        return true;
+    }
 
-    // scoate spatiile si tab-urile de la capete (OWS, RFC 9112 5.1) //R
-    std::string_view Trim(std::string_view s) //R
-    { //R
-        size_t start = s.find_first_not_of(" \t"); //R
-        if(start == std::string_view::npos) //R
-            return {};     //valoarea contine doar spatii //R
-        size_t end = s.find_last_not_of(" \t"); //R
-        return s.substr(start, end - start + 1); //R
-    } //R
+    // scoate spatiile si tab-urile de la capete
+    std::string_view Trim(std::string_view s)
+    {
+        size_t start = s.find_first_not_of(" \t");
+        if(start == std::string_view::npos)
+            return {};     //linia contine doar spatii
+        size_t end = s.find_last_not_of(" \t");
+        return s.substr(start, end - start + 1);
+    }
 
-    bool IsDigits(std::string_view s) //R
-    { //R
-        if(s.empty()) //R
-            return false; //R
-        for(char c : s) //R
-            if(c < '0' || c > '9') //R
-                return false; //R
-        return true; //R
-    } //R
-} //R
+    bool IsDigits(std::string_view s)
+    {
+        if(s.empty())
+            return false;
+        for(char c : s)
+            if(c < '0' || c > '9')
+                return false;
+        return true;
+    }
+}
 
-//void HTTPRequest::ParseRequest(const string &raw_request)
-//{
-//    istringstream stream(raw_request);
-//    string line;
-int HTTPRequest::ParseRequest(std::string_view raw_request) //R
-{ //R
-    // resetam tot, ca acelasi obiect sa poata fi refolosit pe keep-alive //R
-    *this = HTTPRequest(); //R
 
-    size_t pos = 0; //R
-    // citeste o linie din raw_request, fara \n si fara \r //R
-    auto next_line = [&](std::string_view &line) -> bool //R
-    { //R
-        if(pos >= raw_request.size()) //R
-            return false; //R
-        size_t eol = raw_request.find('\n', pos); //R
-        if(eol == std::string_view::npos) //R
-            eol = raw_request.size(); //R
-        line = raw_request.substr(pos, eol - pos); //R
-        pos = eol + 1; //R
-        //getline scoate \n, trebuie sa tratam noi \r //R
-        if(!line.empty() && line.back() == '\r') //R
-            line.remove_suffix(1); //R
-        return true; //R
-    }; //R
+int HTTPRequest::ParseRequest(std::string_view raw_request)
+{
+    // resetam tot, ca acelasi obiect sa poata fi refolosit pe keep-alive
+    *this = HTTPRequest();
 
-    std::string_view line; //R
+    size_t pos = 0;
+    // citeste o linie din raw_request, fara \n si fara \r
+    auto next_line = [&](std::string_view &line) -> bool
+    {
+        if(pos >= raw_request.size())
+            return false;
+        size_t eol = raw_request.find('\n', pos);
+        if(eol == std::string_view::npos)
+            eol = raw_request.size();
+        line = raw_request.substr(pos, eol - pos);
+        pos = eol + 1;
+        //getline scoate \n, trebuie sa tratam noi \r
+        if(!line.empty() && line.back() == '\r')
+            line.remove_suffix(1);
+        return true;
+    };
+
+    std::string_view line;
 
     //citim request line
-    //if(getline(stream, line))
-    //{
-    //    //getline scoate \n, trebuie sa tratam noi \r
-    //    if(!line.empty() && line.back() == '\r')
-    //        line.pop_back();
-    //
-    //    istringstream first_line_stream(line);
-    //    first_line_stream >> _method >> _uri >> _version;
-    //}
-    if(!next_line(line)) //R
-        return 400; //R
-    int err = ParseRequestLine(line); //R
-    if(err != 0) //R
-        return err; //R
+    if(!next_line(line))
+        return 400;
+    int err = ParseRequestLine(line);
+    if(err != 0)
+        return err;
 
     //citim headerele
-    //while(getline(stream, line))
-    //{
-    //    //rand gol sau doar \r => final de header
-    //    if(line.empty() || line == "\r")
-    //        break;
-    //
-    //    ///stergem \r
-    //    if(line.back() == '\r')
-    //        line.pop_back();
-    while(next_line(line)) //R
-    { //R
-        //rand gol => final de header //R
-        if(line.empty()) //R
-            break; //R
+    
+    while(next_line(line))
+    {
+        //rand gol => final de header
+        if(line.empty())
+            break;
 
-        // obs-fold (linie care incepe cu spatiu) e respinsa cu 400 (RFC 9112 5.2) //R
-        if(line.front() == ' ' || line.front() == '\t') //R
-            return 400; //R
+        // linie care incepe cu spatiu e respinsa cu 400
+        if(line.front() == ' ' || line.front() == '\t')
+            return 400;
 
         //extragem cheie valoare din linie dupa ':'
         size_t delim_pos = line.find(':');
-        //if(delim_pos != string::npos)
-        //{
-        //    string key = line.substr(0, delim_pos);
-        //    string value = line.substr(delim_pos+1);
-        //
-        //    //dupa ':' apare ' ' sau '\t'
-        //    size_t start_val = value.find_first_not_of(" \t");
-        //    if(start_val != string::npos)
-        //        value = value.substr(start_val);
-        //    else
-        //        value = "";     //valoarea contine doar spatii
-        //
-        //
-        //    // real proxies lowercase the key
-        //
-        //    // lowercase lambda function from stackoverflow
-        //    transform(key.begin(), key.end(), key.begin(),
-        //        [](unsigned char c){ return std::tolower(c); });
-        //
-        //    headers[key] = value;
-        //}
-        // header fara ':' => 400 (CF4.4) //R
-        if(delim_pos == std::string_view::npos || delim_pos == 0) //R
-            return 400; //R
+        
+        if(delim_pos == std::string_view::npos || delim_pos == 0)
+            return 400;
 
-        std::string_view key = line.substr(0, delim_pos); //R
-        // nu e voie spatiu intre nume si ':' (RFC 9112 5.1) //R
-        if(key.back() == ' ' || key.back() == '\t') //R
-            return 400; //R
+        std::string_view key = line.substr(0, delim_pos);
+        
+        // nu e voie spatiu intre nume si ':'
+        if(key.back() == ' ' || key.back() == '\t')
+            return 400;
 
-        //dupa ':' apare ' ' sau '\t', le taiem si de la final //R
-        std::string_view value = Trim(line.substr(delim_pos + 1)); //R
+        //dupa ':' apare ' ' sau '\t', le taiem si de la final
+        std::string_view value = Trim(line.substr(delim_pos + 1));
 
-        // pastram numele exact cum a venit, comparatia se face case-insensitive la cautare //R
-        headers.emplace_back(std::string(key), std::string(value)); //R
-    //}
-    } //R
+        // pastram numele exact cum a venit, comparatia se face case-insensitive la cautare
+        headers.emplace_back(std::string(key), std::string(value));
+    
+    }
 
-    err = ParseTarget(); //R
-    if(err != 0) //R
-        return err; //R
+    err = ParseTarget();
+    if(err != 0)
+        return err;
 
-    return ParseBodyLength(); //R
-} //R
+    return ParseBodyLength();
+}
 
-int HTTPRequest::ParseRequestLine(std::string_view line) //R
-{ //R
-    // request-line = method SP request-target SP HTTP-version (RFC 9112 3) //R
-    size_t sp1 = line.find(' '); //R
-    if(sp1 == std::string_view::npos) //R
-        return 400; //R
-    size_t sp2 = line.find(' ', sp1 + 1); //R
-    if(sp2 == std::string_view::npos) //R
-        return 400; //R
-    // trebuie fix trei parti, nevide (CF4.4) //R
-    if(line.find(' ', sp2 + 1) != std::string_view::npos) //R
-        return 400; //R
+int HTTPRequest::ParseRequestLine(std::string_view line)
+{
+    // trebuie fix trei parti valide
+    size_t sp1 = line.find(' ');
+    if(sp1 == std::string_view::npos)
+        return 400;
+    size_t sp2 = line.find(' ', sp1 + 1);
+    if(sp2 == std::string_view::npos)
+        return 400;
+    if(line.find(' ', sp2 + 1) != std::string_view::npos)
+        return 400;
 
-    _method = std::string(line.substr(0, sp1)); //R
-    _uri = std::string(line.substr(sp1 + 1, sp2 - sp1 - 1)); //R
-    _version = std::string(line.substr(sp2 + 1)); //R
-    if(_method.empty() || _uri.empty() || _version.empty()) //R
-        return 400; //R
+    _method = std::string(line.substr(0, sp1));
+    _uri = std::string(line.substr(sp1 + 1, sp2 - sp1 - 1));
+    _version = std::string(line.substr(sp2 + 1));
+    if(_method.empty() || _uri.empty() || _version.empty())
+        return 400;
 
-    // metoda e case-sensitive, "get" nu e "GET" //R
-    static const char *kMethods[] = {"GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"}; //R
-    bool known = false; //R
-    for(const char *m : kMethods) //R
-        if(_method == m) //R
-            known = true; //R
-    // CONNECT si restul metodelor => 501 (CF4.1) //R
-    if(!known) //R
-        return 501; //R
+    // metoda e case-sensitive ("get" != "GET")
+    static const char *kMethods[] = {"GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"};
+    bool known = false;
+    for(const char *m : kMethods)
+        if(_method == m)
+            known = true;
 
-    // doar HTTP/1.0 si HTTP/1.1, altfel 505 (CF4.1) //R
-    if(_version != "HTTP/1.0" && _version != "HTTP/1.1") //R
-        return _version.rfind("HTTP/", 0) == 0 ? 505 : 400; //R
+    // doar HTTP/1.0 si HTTP/1.1, altfel 505
+    if(_version != "HTTP/1.0" && _version != "HTTP/1.1")
+        return _version.rfind("HTTP/", 0) == 0 ? 505 : 400;
 
-    return 0; //R
-} //R
+    return 0;
+}
 
-int HTTPRequest::ParseTarget() //R
-{ //R
-    std::string_view uri = _uri; //R
-    std::string_view authority; //R
+int HTTPRequest::ParseTarget()
+{
+    std::string_view uri = _uri;
+    std::string host_val;
+    std::string_view authority;
 
-    // forma absoluta: http://host[:port]/cale (RFC 9112 3.2.2), asa trimite browserul la proxy //R
-    if(uri.size() >= 7 && EqualsIgnoreCase(uri.substr(0, 7), "http://")) //R
-    { //R
-        _absolute_form = true; //R
-        uri.remove_prefix(7); //R
-        size_t path_start = uri.find_first_of("/?"); //R
-        authority = uri.substr(0, path_start); //R
-        if(path_start == std::string_view::npos) //R
-            _path = "/"; //R
-        else if(uri[path_start] == '?') //R
-            _path = "/" + std::string(uri.substr(path_start)); //R
-        else //R
-            _path = std::string(uri.substr(path_start)); //R
-    } //R
-    // forma origin: /cale, host-ul se ia din header-ul Host (CF4.2) //R
-    else if(uri.front() == '/' || (uri == "*" && _method == "OPTIONS")) //R
-    { //R
-        _path = _uri; //R
-        // un singur Host, altfel 400 (RFC 9112 3.2) //R
-        if(CountHeader("Host") != 1) //R
-            return 400; //R
-        authority = Trim(GetHeaderValue("Host")); //R
-    } //R
-    // https://, ftp:// etc. nu sunt tratate //R
-    else //R
-        return 400; //R
+    // forma absoluta: http://HOST[:PORT]/PATH asa trimite browserul la proxy
+    if(uri.size() >= 7 && EqualsIgnoreCase(uri.substr(0, 7), "http://"))
+    {
+        _absolute_form = true;
+        uri.remove_prefix(7);
+        size_t path_start = uri.find_first_of("/?");
+        authority = uri.substr(0, path_start);
+        if(path_start == std::string_view::npos)
+            _path = "/";
+        else if(uri[path_start] == '?')
+            _path = "/" + std::string(uri.substr(path_start));
+        else
+            _path = std::string(uri.substr(path_start));
+    }
+    // forma origin: /PATH, host-ul se ia din header-ul Host
+    else if(uri.front() == '/' || (uri == "*" && _method == "OPTIONS"))
+    {
+        _path = _uri;
+        // un singur Host, altfel 400
+        if(CountHeader("Host") != 1)
+            return 400;
+        host_val = GetHeaderValue("Host");
+        authority = Trim(host_val);
+    }
+    else                // https, ftp, etc nu sunt tratate
+        return 400;
 
-    // la HTTP/1.1 header-ul Host e obligatoriu (RFC 9112 3.2) //R
-    if(_version == "HTTP/1.1" && !HasHeader("Host")) //R
-        return 400; //R
-    // mai multe Host => 400, si in forma absoluta (RFC 9112 3.2) //R
-    if(CountHeader("Host") > 1) //R
-        return 400; //R
+    // la HTTP/1.1 header-ul Host e obligatoriu
+    if(_version == "HTTP/1.1" && !HasHeader("Host"))
+        return 400;
+    if(CountHeader("Host") > 1)
+        return 400;
 
-    // separam host si port, portul implicit e 80 (RFC 9110 4.2.1) //R
-    size_t colon = authority.rfind(':'); //R
-    std::string_view host = authority.substr(0, colon); //R
-    if(colon != std::string_view::npos) //R
-    { //R
-        std::string_view port = authority.substr(colon + 1); //R
-        if(!port.empty()) //R
-        { //R
-            if(!IsDigits(port) || port.size() > 5) //R
-                return 400; //R
-            unsigned long p = std::stoul(std::string(port)); //R
-            if(p == 0 || p > 65535) //R
-                return 400; //R
-            _port = static_cast<uint16_t>(p); //R
-        } //R
-    } //R
-    // user:parola@host nu acceptam //R
-    if(host.empty() || host.find('@') != std::string_view::npos) //R
-        return 400; //R
+    // separam host si port
+    // port implicit 80
+    size_t colon = authority.rfind(':');
+    std::string_view host = authority.substr(0, colon);
+    if(colon != std::string_view::npos)
+    {
+        std::string_view port = authority.substr(colon + 1);
+        if(!port.empty())
+        {
+            if(!IsDigits(port) || port.size() > 5)
+                return 400;
+            unsigned long p = std::stoul(std::string(port));
+            if(p == 0 || p > 65535)
+                return 400;
+            _port = static_cast<uint16_t>(p);
+        }
+    }
+    // edge case: user:parola@host NOT GOOD
+    if(host.empty() || host.find('@') != std::string_view::npos)
+        return 400;
 
-    // hostname-ul nu tine cont de majuscule, il tinem cu litere mici //R
-    _host = std::string(host); //R
-    // real proxies lowercase the key //R
+    // hostname-ul nu tine cont de majuscule, il tinem cu litere mici
+    _host = std::string(host);
+    // real proxies lowercase the key
 
-    // lowercase lambda function from stackoverflow //R
-    transform(_host.begin(), _host.end(), _host.begin(), //R
-        [](unsigned char c){ return std::tolower(c); }); //R
+    // lowercase lambda function from stackoverflow
+    transform(_host.begin(), _host.end(), _host.begin(),
+        [](unsigned char c){ return std::tolower(c); });
 
-    return 0; //R
-} //R
+    return 0;
+}
 
-int HTTPRequest::ParseBodyLength() //R
-{ //R
-    bool has_te = HasHeader("Transfer-Encoding"); //R
-    bool has_cl = HasHeader("Content-Length"); //R
+int HTTPRequest::ParseBodyLength()
+{
+    bool has_te = HasHeader("Transfer-Encoding");
+    bool has_cl = HasHeader("Content-Length");
 
-    // ambele => 400, posibil request smuggling (CF4.4, RFC 9112 6.3) //R
-    if(has_te && has_cl) //R
-        return 400; //R
+    // ambele => 400, posibil request smuggling
+    if(has_te && has_cl)
+        return 400;
 
-    if(has_te) //R
-    { //R
-        // acceptam doar "chunked" ca ultima codare, restul => 501 (RFC 9112 6.1) //R
-        std::string te = GetHeaderValue("Transfer-Encoding"); //R
-        transform(te.begin(), te.end(), te.begin(), //R
-            [](unsigned char c){ return std::tolower(c); }); //R
-        if(CountHeader("Transfer-Encoding") != 1 || Trim(te) != "chunked") //R
-            return 501; //R
-        _chunked = true; //R
-        return 0; //R
-    } //R
+    if(has_te)
+    {
+        // acceptam doar "chunked" ca ultima codare, restul => 501
+        std::string te = GetHeaderValue("Transfer-Encoding");
+        transform(te.begin(), te.end(), te.begin(),
+            [](unsigned char c){ return std::tolower(c); });
+        if(CountHeader("Transfer-Encoding") != 1 || Trim(te) != "chunked")
+            return 501;
+        _chunked = true;
+        return 0;
+    }
 
-    if(has_cl) //R
-    { //R
-        // mai multe Content-Length diferite => 400 (RFC 9112 6.3) //R
-        std::string first; //R
-        for(const auto &pair : headers) //R
-        { //R
-            if(!EqualsIgnoreCase(pair.first, "Content-Length")) //R
-                continue; //R
-            // doar cifre, fara semn, fara spatii (CF4.4) //R
-            if(!IsDigits(pair.second)) //R
-                return 400; //R
-            if(!first.empty() && first != pair.second) //R
-                return 400; //R
-            first = pair.second; //R
-        } //R
+    if(has_cl)
+    {
+        // mai multe Content-Length diferite => 400
+        std::string first;
+        for(const auto &pair : headers)
+        {
+            if(!EqualsIgnoreCase(pair.first, "Content-Length"))
+                continue;
+            // doar cifre, fara semn sau spatii
+            if(!IsDigits(pair.second))
+                return 400;
+            if(!first.empty() && first != pair.second)
+                return 400;
+            first = pair.second;
+        }
 
-        // verificam limita inainte de conversie, ca sa nu avem overflow (CNF4.2) //R
-        std::string_view digits = first; //R
-        digits.remove_prefix(std::min(digits.find_first_not_of('0'), digits.size())); //R
-        if(digits.size() > 9) //R
-            return 413; //R
-        _content_length = digits.empty() ? 0 : std::stoul(std::string(digits)); //R
-        // peste 50 MB => 413 (CF4.5) //R
-        if(_content_length > limits::kMaxBodySize) //R
-            return 413; //R
-    } //R
+        // verificare limita
+        std::string_view digits = first;
+        digits.remove_prefix(std::min(digits.find_first_not_of('0'), digits.size()));
+        if(digits.size() > 9)
+            return 413;
+        _content_length = digits.empty() ? 0 : std::stoul(std::string(digits));
+        
+        if(_content_length > limits::kMaxBodySize)
+            return 413;
+    }
 
-    //fara niciunul dintre ele cererea nu are body (CF3.3) //R
-    return 0; //R
-} //R
+    //fara Transfer-Encoding sau Content-Length cererea nu are body
+    return 0;
+}
 
-std::string HTTPRequest::GetHeaderValue(std::string_view key) const //R
-{ //R
-    for(const auto &pair : headers) //R
-        if(EqualsIgnoreCase(pair.first, key)) //R
-            return pair.second; //R
-    return ""; //R
-} //R
+std::string HTTPRequest::GetHeaderValue(std::string_view key) const
+{
+    for(const auto &pair : headers)
+        if(EqualsIgnoreCase(pair.first, key))
+            return pair.second;
+    return "";
+}
 
-bool HTTPRequest::HasHeader(std::string_view key) const //R
-{ //R
-    return CountHeader(key) > 0; //R
-} //R
+bool HTTPRequest::HasHeader(std::string_view key) const
+{
+    return CountHeader(key) > 0;
+}
 
-size_t HTTPRequest::CountHeader(std::string_view key) const //R
-{ //R
-    size_t count = 0; //R
-    for(const auto &pair : headers) //R
-        if(EqualsIgnoreCase(pair.first, key)) //R
-            count++; //R
-    return count; //R
+size_t HTTPRequest::CountHeader(std::string_view key) const
+{
+    size_t count = 0;
+    for(const auto &pair : headers)
+        if(EqualsIgnoreCase(pair.first, key))
+            count++;
+    return count;
+}
+
+void HTTPRequest::SetHeader(std::string_view key, std::string_view value)
+{
+    bool updated = false;
+    auto it = headers.begin();
+    while(it != headers.end())
+    {
+        if(EqualsIgnoreCase(it->first, key))
+        {
+            if(!updated)
+            {
+                it->second = std::string(value);
+                updated = true;
+                ++it;
+            }
+            else
+            {
+                it = headers.erase(it);
+            }
+        }
+        else
+        {
+            ++it;
+        }
+    }
+    if(!updated)
+        headers.emplace_back(std::string(key), std::string(value));
+}
+
+void HTTPRequest::AddHeader(std::string_view key, std::string_view value)
+{
+    headers.emplace_back(std::string(key), std::string(value));
+}
+
+bool HTTPRequest::RemoveHeader(std::string_view key)
+{
+    auto old_size = headers.size();
+    headers.erase(std::remove_if(headers.begin(), headers.end(),
+                                 [key](const std::pair<std::string, std::string> &h)
+                                 {
+                                     return EqualsIgnoreCase(h.first, key);
+                                 }),
+                  headers.end());
+    return headers.size() != old_size;
+}
+
+std::string HTTPRequest::SerializeHeadersForEdit() const
+{
+    std::string out = _method + " " + _uri + " " + _version + "\n";
+    for(const auto &pair : headers)
+        out += pair.first + ": " + pair.second + "\n";
+    return out;
+}
+
+std::string HTTPRequest::BuildForwardHeaders(bool upstream_enabled) const
+{
+    std::string target;
+    if(upstream_enabled)
+    {
+        if(_absolute_form)
+            target = _uri;
+        else
+        {
+            target = "http://" + _host;
+            if(_port != 80)
+                target += ":" + std::to_string(_port);
+            target += _path;
+        }
+    }
+    else
+    {
+        target = _path.empty() ? "/" : _path;
+    }
+
+    // luam headerele declarate in plus in Connection
+    std::vector<std::string_view> extra_hop;
+    for(const auto &pair : headers)
+    {
+        if(!EqualsIgnoreCase(pair.first, "Connection"))
+            continue;
+        std::string_view val = pair.second;
+        size_t pos = 0;
+        while(pos < val.size())
+        {
+            size_t comma = val.find(',', pos);
+            std::string_view tok = Trim(val.substr(pos, comma - pos));
+            if(!tok.empty())
+                extra_hop.push_back(tok);
+            if(comma == std::string_view::npos)
+                break;
+            pos = comma + 1;
+        }
+    }
+
+    auto is_hop_by_hop = [&extra_hop](std::string_view name)
+    {
+        static const char *const kFixedHop[] = {
+            "Connection", "Keep-Alive", "Proxy-Connection",
+            "TE", "Trailer", "Upgrade",
+            "Proxy-Authenticate", "Proxy-Authorization"
+        };
+        for(const char *h : kFixedHop)
+            if(EqualsIgnoreCase(name, h))
+                return true;
+        for(std::string_view h : extra_hop)
+            if(EqualsIgnoreCase(name, h))
+                return true;
+        return false;
+    };
+
+    std::string out = _method + " " + target + " " + _version + "\r\n";
+    bool has_host = false;
+    for(const auto &pair : headers)
+    {
+        if(is_hop_by_hop(pair.first))
+            continue;
+        if(EqualsIgnoreCase(pair.first, "Host"))
+            has_host = true;
+        out += pair.first + ": " + pair.second + "\r\n";
+    }
+    if(!has_host && !_host.empty())
+    {
+        out += "Host: " + _host;
+        if(_port != 80)
+            out += ":" + std::to_string(_port);
+        out += "\r\n";
+    }
+    out += "Connection: close\r\n\r\n";
+    return out;
 }
 
 void HTTPRequest::PrintRequest() const
 {
-    //cout << _method << " " << _uri << " " << _version << "\r\n";
-    std::cout << _method << " " << _uri << " " << _version << "\r\n"; //R
+    std::cout << _method << " " << _uri << " " << _version << "\r\n";
     for(const auto& pair : headers)
-        //cout << pair.first << ": " << pair.second << "\r\n";
-        std::cout << pair.first << ": " << pair.second << "\r\n"; //R
-    //cout << "\r\n";
-    std::cout << "\r\n"; //R
-    // body-ul il afisam doar ca dimensiune, poate fi binar //R
-    if(!body.empty()) //R
-        std::cout << "[body: " << body.size() << " bytes]\r\n"; //R
-} //R
+        std::cout << pair.first << ": " << pair.second << "\r\n";
+    
+    std::cout << "\r\n";
+    if(!body.empty())
+        std::cout << "[body: " << body.size() << " bytes]\r\n";
+}

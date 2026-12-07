@@ -1,34 +1,26 @@
 CXX := g++
-#CXXFLAGS := -Wall -Wextra -std=c++17 -Iinclude
-CXXFLAGS := -Wall -Wextra -std=c++17 -Iinclude -pthread#R
+CXXFLAGS := -Wall -Wextra -std=c++17 -Iinclude -pthread
 TARGET := proxy_server
-TEST_TARGET := parse_test#R
-#SRCS := src/main.cpp src/core/HTTPRequest.cpp
-SRCS := src/main.cpp src/core/HTTPRequest.cpp src/core/HTTPResponse.cpp src/config/Config.cpp src/log/Logger.cpp src/pool/ThreadPool.cpp src/forward/SocketIO.cpp src/server/Server.cpp src/server/ClientHandler.cpp#R
-#HPPS := include/core/HTTPRequest.hpp
-HPPS := $(wildcard include/*/*.hpp)#R
-TEST_SRCS := tests/parse_test.cpp src/core/HTTPRequest.cpp src/core/HTTPResponse.cpp#R
+TEST_TARGET := parse_test
+SRCS := src/main.cpp src/core/HTTPRequest.cpp src/core/HTTPResponse.cpp src/config/Config.cpp src/log/Logger.cpp src/pool/ThreadPool.cpp src/forward/SocketIO.cpp src/server/Server.cpp src/server/ClientHandler.cpp src/intercept/InterceptQueue.cpp src/ui/TerminalEditor.cpp
+HPPS := $(wildcard include/*/*.hpp)
+TEST_SRCS := tests/parse_test.cpp src/core/HTTPRequest.cpp src/core/HTTPResponse.cpp
 
-#.PHONY: all clean
-.PHONY: all clean test tsan #R
+.PHONY: all clean test tsan
 
 all: $(TARGET) 
 
 $(TARGET): $(SRCS) $(HPPS)
 	$(CXX) $(CXXFLAGS) $(SRCS) -o $@
-	#daca include si HPPS incearca sa faca un binar foarte mare *gch
 
-$(TEST_TARGET): $(TEST_SRCS) $(HPPS) #R
-	$(CXX) $(CXXFLAGS) $(TEST_SRCS) -o $@ #R
+$(TEST_TARGET): $(TEST_SRCS) $(HPPS)
+	$(CXX) $(CXXFLAGS) $(TEST_SRCS) -o $@
 
-# componenta http se testeaza fara retea (CNF6.2) #R
-test: $(TEST_TARGET) #R
-	./$(TEST_TARGET) #R
+test: $(TEST_TARGET)
+	./$(TEST_TARGET)
 
-# CNF2.2: build cu ThreadSanitizer #R
-tsan: #R
-	$(CXX) $(CXXFLAGS) -g -fsanitize=thread $(SRCS) -o $(TARGET)_tsan #R
+tsan:
+	$(CXX) $(CXXFLAGS) -g -fsanitize=thread $(SRCS) -o $(TARGET)_tsan
 
 clean:
-#rm -rf proxy_server
-	rm -rf proxy_server $(TEST_TARGET) $(TARGET)_tsan #R
+	rm -rf proxy_server $(TEST_TARGET) $(TARGET)_tsan

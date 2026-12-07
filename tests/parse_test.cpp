@@ -182,6 +182,57 @@ int main() //R
         Check("Content-Length corect", r.find("Content-Length: " + std::to_string(body.size()) + "\r\n") != std::string::npos); //R
     } //R
 
+    std::cout << "\n--- editare & serializare header-e (CF6, CF8) ---\n"; // [AI]
+    { // [AI]
+        HTTPRequest req; // [AI]
+        int err = req.ParseRequest( // [AI]
+            "GET http://example.com:8080/test?a=1 HTTP/1.1\r\n" // [AI]
+            "Host: example.com:8080\r\n" // [AI]
+            "User-Agent: OldAgent\r\n" // [AI]
+            "Connection: keep-alive, X-Hop\r\n" // [AI]
+            "X-Hop: secret\r\n" // [AI]
+            "Proxy-Connection: keep-alive\r\n\r\n"); // [AI]
+        Check("edit base parse ok", err == 0); // [AI]
+
+        req.SetHeader("user-agent", "NewAgent"); // [AI]
+        req.AddHeader("X-Custom", "val"); // [AI]
+        Check("SetHeader actualizeaza", req.GetHeaderValue("User-Agent") == "NewAgent"); // [AI]
+        Check("AddHeader adauga", req.GetHeaderValue("X-Custom") == "val"); // [AI]
+
+        std::string for_edit = req.SerializeHeadersForEdit(); // [AI]
+        HTTPRequest reparsed; // [AI]
+        Check("SerializeHeadersForEdit re-parse ok", reparsed.ParseRequest(for_edit) == 0); // [AI]
+        Check("re-parse pastreaza User-Agent", reparsed.GetHeaderValue("User-Agent") == "NewAgent"); // [AI]
+        Check("re-parse pastreaza X-Custom", reparsed.GetHeaderValue("X-Custom") == "val"); // [AI]
+
+        std::string fwd_direct = reparsed.BuildForwardHeaders(false); // [AI]
+        Check("forward direct foloseste forma origin", fwd_direct.rfind("GET /test?a=1 HTTP/1.1\r\n", 0) == 0); // [AI]
+        Check("forward sterge Proxy-Connection", fwd_direct.find("Proxy-Connection") == std::string::npos); // [AI]
+        Check("forward sterge X-Hop din Connection", fwd_direct.find("X-Hop") == std::string::npos); // [AI]
+        Check("forward adauga Connection: close", fwd_direct.find("\r\nConnection: close\r\n") != std::string::npos); // [AI]
+
+        std::string fwd_upstream = reparsed.BuildForwardHeaders(true); // [AI]
+        Check("forward upstream pastreaza forma absoluta", // [AI]
+              fwd_upstream.rfind("GET http://example.com:8080/test?a=1 HTTP/1.1\r\n", 0) == 0); // [AI]
+    } // [AI]
+
+    std::cout << "\n--- parsare header-e raspuns (CF7.1-CF7.2) ---\n"; // [AI]
+    { // [AI]
+        ResponseMeta m1; // [AI]
+        Check("200 cu Content-Length", // [AI]
+              ParseResponseHeaders("HTTP/1.1 200 OK\r\nContent-Length: 42\r\n\r\n", m1) && // [AI]
+                  m1.status_code == 200 && m1.has_content_length && m1.content_length == 42 && !m1.chunked); // [AI]
+
+        ResponseMeta m2; // [AI]
+        Check("200 chunked", // [AI]
+              ParseResponseHeaders("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", m2) && // [AI]
+                  m2.status_code == 200 && m2.chunked && !m2.has_content_length); // [AI]
+
+        Check("HEAD nu are body", ResponseHasNoBody("HEAD", 200)); // [AI]
+        Check("204 nu are body", ResponseHasNoBody("GET", 204)); // [AI]
+        Check("200 GET are body", !ResponseHasNoBody("GET", 200)); // [AI]
+    } // [AI]
+
     std::cout << "\n" << (g_failed == 0 ? "Toate testele au trecut" : "Teste picate: " + std::to_string(g_failed)) << "\n"; //R
     return g_failed == 0 ? 0 : 1; //R
 } //R
